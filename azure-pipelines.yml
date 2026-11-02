@@ -1,0 +1,73 @@
+
+# Pipeline name: date + revision number
+name: $(Date:yyyyMMdd).$(Rev:r)
+
+trigger:
+  branches:
+    include:
+      - feature/CI-CD-for-the-k8s-project
+
+pool:
+  name: EliteBook-SelfHosted
+
+variables:
+  acrServiceConnection: acr-elitebook-connection
+  imageTag: $(Build.BuildNumber)
+
+  frontendImage: frontend
+  backendImage: backend
+
+steps:
+  - checkout: self
+
+  # -------------------------------
+  # BUILD FRONTEND IMAGE
+  # -------------------------------
+  - task: Docker@2
+    displayName: Build Frontend Image
+    inputs:
+      command: build
+      containerRegistry: $(acrServiceConnection)
+      repository: $(frontendImage)
+      Dockerfile: $(Build.SourcesDirectory)/frontend/Dockerfile
+      buildContext: $(Build.SourcesDirectory)/frontend
+      tags: |
+        $(imageTag)
+
+  # -------------------------------
+  # BUILD BACKEND IMAGE
+  # -------------------------------
+  - task: Docker@2
+    displayName: Build Backend Image
+    inputs:
+      command: build
+      containerRegistry: $(acrServiceConnection)
+      repository: $(backendImage)
+      Dockerfile: $(Build.SourcesDirectory)/backend/Dockerfile
+      buildContext: $(Build.SourcesDirectory)/backend
+      tags: |
+        $(imageTag)
+
+  # -------------------------------
+  # PUSH FRONTEND IMAGE
+  # -------------------------------
+  - task: Docker@2
+    displayName: Push Frontend Image to ACR
+    inputs:
+      command: push
+      containerRegistry: $(acrServiceConnection)
+      repository: $(frontendImage)
+      tags: |
+        $(imageTag)
+
+  # -------------------------------
+  # PUSH BACKEND IMAGE
+  # -------------------------------
+  - task: Docker@2
+    displayName: Push Backend Image to ACR
+    inputs:
+      command: push
+      containerRegistry: $(acrServiceConnection)
+      repository: $(backendImage)
+      tags: |
+        $(imageTag)
