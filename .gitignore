@@ -1,3 +1,39 @@
+# Node.js dependencies
 **/node_modules/
+
+# Environment variables and secrets
 .env
+.env.*
+!.env.example
+
+# SSH private keys / certificates
 *.pem
+
+# Terraform working directories and downloaded providers
+**/.terraform/
+
+# Terraform state files (may contain sensitive information)
+*.tfstate
+*.tfstate.*
+
+# Terraform variable files
+*.tfvars
+*.tfvars.json
+
+# Terraform plan files
+*.tfplan
+*.plan
+
+# Terraform crash logs
+crash.log
+crash.*.log
+
+# Terraform override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Terraform CLI configuration
+.terraformrc
+terraform.rc
