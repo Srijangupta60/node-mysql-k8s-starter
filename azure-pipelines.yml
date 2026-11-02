@@ -1,6 +1,5 @@
 
-# Pipeline name: date + revision number
-name: $(Date:yyyyMMdd).$(Rev:r)
+name: $(Build.BuildId)
 
 trigger:
   branches:
@@ -12,62 +11,92 @@ pool:
 
 variables:
   acrServiceConnection: acr-elitebook-connection
-  imageTag: $(Build.BuildNumber)
+  acrLoginServer: elitebookacr2026srijan.azurecr.io
+  imageTag: $(Build.BuildId)
 
   frontendImage: frontend
   backendImage: backend
 
-steps:
-  - checkout: self
+stages:
 
-  # -------------------------------
-  # BUILD FRONTEND IMAGE
-  # -------------------------------
-  - task: Docker@2
-    displayName: Build Frontend Image
-    inputs:
-      command: build
-      containerRegistry: $(acrServiceConnection)
-      repository: $(frontendImage)
-      Dockerfile: $(Build.SourcesDirectory)/frontend/Dockerfile
-      buildContext: $(Build.SourcesDirectory)/frontend
-      tags: |
-        $(imageTag)
+# ==========================================
+# STAGE 1: BUILD DOCKER IMAGES
+# ==========================================
+- stage: Build_D_Images
+  displayName: Build Docker Images
 
-  # -------------------------------
-  # BUILD BACKEND IMAGE
-  # -------------------------------
-  - task: Docker@2
-    displayName: Build Backend Image
-    inputs:
-      command: build
-      containerRegistry: $(acrServiceConnection)
-      repository: $(backendImage)
-      Dockerfile: $(Build.SourcesDirectory)/backend/Dockerfile
-      buildContext: $(Build.SourcesDirectory)/backend
-      tags: |
-        $(imageTag)
+  jobs:
+  - job: BuildImages
+    displayName: Build Frontend and Backend
 
-  # -------------------------------
-  # PUSH FRONTEND IMAGE
-  # -------------------------------
-  - task: Docker@2
-    displayName: Push Frontend Image to ACR
-    inputs:
-      command: push
-      containerRegistry: $(acrServiceConnection)
-      repository: $(frontendImage)
-      tags: |
-        $(imageTag)
+    steps:
+    - checkout: self
 
-  # -------------------------------
-  # PUSH BACKEND IMAGE
-  # -------------------------------
-  - task: Docker@2
-    displayName: Push Backend Image to ACR
-    inputs:
-      command: push
-      containerRegistry: $(acrServiceConnection)
-      repository: $(backendImage)
-      tags: |
-        $(imageTag)
+    # Build Frontend
+    - script: |
+        docker build -t $(acrLoginServer)/$(frontendImage):$(imageTag) -f "$(Build.SourcesDirectory)/frontend/Dockerfile" "$(Build.SourcesDirectory)/frontend"
+      displayName: Build Frontend Image
+
+    # Build Backend
+    - script: |
+        docker build -t $(acrLoginServer)/$(backendImage):$(imageTag) -f "$(Build.SourcesDirectory)/backend/Dockerfile" "$(Build.SourcesDirectory)/backend"
+      displayName: Build Backend Image
+
+    # Save both images as one archive
+    - script: |
+        docker save $(acrLoginServer)/$(frontendImage):$(imageTag) $(acrLoginServer)/$(backendImage):$(imageTag) -o "$(Build.ArtifactStagingDirectory)/docker-images.tar"
+      displayName: Save Docker Images
+
+    # Publish archive for next stage
+    - task: PublishPipelineArtifact@1
+      displayName: Publish Docker Images Artifact
+      inputs:
+        targetPath: $(Build.ArtifactStagingDirectory)/docker-images.tar
+        artifact: docker-images
+        publishLocation: pipeline
+
+
+# ==========================================
+# STAGE 2: PUSH DOCKER IMAGES TO ACR
+# ==========================================
+- stage: Push_D_Images
+  displayName: Push Docker Images to ACR
+  dependsOn: Build_D_Images
+
+  jobs:
+  - job: PushImages
+    displayName: Push Frontend and Backend Images
+
+    steps:
+
+    # Download images from previous stage
+    - task: DownloadPipelineArtifact@2
+      displayName: Download Docker Images Artifact
+      inputs:
+        artifactName: docker-images
+        targetPath: $(Pipeline.Workspace)/docker-images
+
+    # Load images into Docker
+    - script: |
+        docker load -i "$(Pipeline.Workspace)/docker-images/docker-images.tar"
+      displayName: Load Docker Images
+
+    # Authenticate and push Frontend
+    - task: Docker@2
+      displayName: Push Frontend Image
+      inputs:
+        command: push
+        containerRegistry: $(acrServiceConnection)
+        repository: $(frontendImage)
+        tags: |
+          $(imageTag)
+
+    # Authenticate and push Backend
+    - task: Docker@2
+      displayName: Push Backend Image
+      inputs:
+        command: push
+        containerRegistry: $(acrServiceConnection)
+        repository: $(backendImage)
+        tags: |
+          $(imageTag)
