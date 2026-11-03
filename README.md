@@ -2,7 +2,7 @@
 
 A simple three-component CRUD project intended for local Docker learning and as a base for later Kubernetes manifests.
 
-## Components
+## Components-1
 
 - `frontend/`: plain HTML, CSS and JavaScript served by Nginx. It contains Home, DeleteUser, UpdateUser, AddUser, and GetUser navigation.
 - `backend/`: Express API with validation and parameterized MySQL queries.
