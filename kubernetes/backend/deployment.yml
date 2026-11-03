@@ -20,7 +20,7 @@ spec:
       containers:
         - name: backend
 
-          image: YOUR_ACR_NAME.azurecr.io/crud-backend:v1
+          image: elitebookacr2026srijan.azurecr.io/backend:latest
           imagePullPolicy: Always
 
           ports:

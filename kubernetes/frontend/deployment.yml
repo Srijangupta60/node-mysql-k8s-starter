@@ -20,7 +20,7 @@ spec:
       containers:
         - name: frontend
 
-          image: YOUR_ACR_NAME.azurecr.io/crud-frontend:v1
+          image: elitebookacr2026srijan.azurecr.io/frontend:latest
           imagePullPolicy: Always
 
           ports:
