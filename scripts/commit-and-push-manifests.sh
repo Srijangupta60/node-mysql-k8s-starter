@@ -10,8 +10,7 @@ set -Eeuo pipefail
 BUILD_ID="${1:-}"
 SOURCE_BRANCH="${2:-}"
 
-BACKEND_FILE="kubernetes/backend/deployment.yml"
-FRONTEND_FILE="kubernetes/frontend/deployment.yml"
+DEV_OVERLAY_FILE="kubernetes/overlays/dev/kustomization.yaml"
 
 # --------------------------------------------------
 # Logging and error handling
@@ -54,9 +53,7 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     error "Current directory is not a Git repository."
 fi
 
-for file in "$BACKEND_FILE" "$FRONTEND_FILE"; do
-    [[ -f "$file" ]] || error "Required manifest not found: $file"
-done
+[[ -f "$DEV_OVERLAY_FILE" ]] || error "Required overlay not found: $DEV_OVERLAY_FILE"
 
 # --------------------------------------------------
 # Configure Git identity
@@ -66,12 +63,12 @@ git config user.email "azure-pipeline@devops.local"
 git config user.name "Azure DevOps Pipeline"
 
 # --------------------------------------------------
-# Stage manifest changes
+# Stage development overlay changes
 # --------------------------------------------------
 
-log "Staging updated Kubernetes manifests..."
+log "Staging updated development overlay..."
 
-git add "$BACKEND_FILE" "$FRONTEND_FILE"
+git add "$DEV_OVERLAY_FILE"
 
 # --------------------------------------------------
 # Check for changes
@@ -100,4 +97,4 @@ log "Pushing changes to branch: $BRANCH_NAME"
 
 git push origin "HEAD:${SOURCE_BRANCH}"
 
-log "Manifest changes successfully committed and pushed."
+log "Development overlay changes successfully committed and pushed."

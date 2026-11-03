@@ -10,16 +10,10 @@ set -Eeuo pipefail
 ACR="elitebookacr2026srijan.azurecr.io"
 BUILD_ID="${1:-}"
 
-BACKEND_FILE="kubernetes/backend/deployment.yml"
-FRONTEND_FILE="kubernetes/frontend/deployment.yml"
-DATABASE_FILE="kubernetes/database/statefulset.yml"
+DEV_OVERLAY_FILE="kubernetes/overlays/dev/kustomization.yaml"
 
 BACKEND_IMAGE="${ACR}/backend"
 FRONTEND_IMAGE="${ACR}/frontend"
-
-# Escape dots for use in regular expressions
-BACKEND_IMAGE_REGEX="${BACKEND_IMAGE//./\\.}"
-FRONTEND_IMAGE_REGEX="${FRONTEND_IMAGE//./\\.}"
 
 # --------------------------------------------------
 # Logging and error handling
@@ -51,116 +45,83 @@ fi
 log "Build ID validated: $BUILD_ID"
 
 # --------------------------------------------------
-# Validate required files
+# Validate required file
 # --------------------------------------------------
 
-log "Checking Kubernetes manifest files..."
+log "Checking Kustomize overlay..."
 
-for file in "$BACKEND_FILE" "$FRONTEND_FILE" "$DATABASE_FILE"; do
-    [[ -f "$file" ]] || error "Required manifest not found: $file"
-done
+[[ -f "$DEV_OVERLAY_FILE" ]] || error "Required file not found: $DEV_OVERLAY_FILE"
 
-log "All required manifest files exist."
+log "Development overlay file exists."
 
 # --------------------------------------------------
 # Validate image references
 # --------------------------------------------------
 
-validate_image() {
-    local file="$1"
-    local image_regex="$2"
-    local image_name="$3"
-    local count
+log "Validating backend and frontend image definitions..."
 
-    count=$(grep -Ec \
-        "^[[:space:]]*image:[[:space:]]*${image_regex}:[^[:space:]#]+" \
-        "$file" || true)
+BACKEND_COUNT=$(grep -Fc "name: ${BACKEND_IMAGE}" "$DEV_OVERLAY_FILE" || true)
+FRONTEND_COUNT=$(grep -Fc "name: ${FRONTEND_IMAGE}" "$DEV_OVERLAY_FILE" || true)
 
-    if [[ "$count" -ne 1 ]]; then
-        error "Expected exactly one $image_name image reference in $file; found $count."
-    fi
-
-    log "$image_name image reference validated."
-}
-
-log "Validating frontend and backend image references..."
-
-validate_image "$BACKEND_FILE" "$BACKEND_IMAGE_REGEX" "Backend"
-validate_image "$FRONTEND_FILE" "$FRONTEND_IMAGE_REGEX" "Frontend"
-
-# --------------------------------------------------
-# Validate database image
-# --------------------------------------------------
-
-log "Checking database image..."
-
-if ! grep -Eq \
-    '^[[:space:]]*image:[[:space:]]*mysql:8\.0([[:space:]]|$|#)' \
-    "$DATABASE_FILE"; then
-
-    error "Expected MySQL image mysql:8.0 was not found."
+if [[ "$BACKEND_COUNT" -ne 1 ]]; then
+    error "Expected exactly one backend image definition; found $BACKEND_COUNT."
 fi
 
-log "Database image validated."
+if [[ "$FRONTEND_COUNT" -ne 1 ]]; then
+    error "Expected exactly one frontend image definition; found $FRONTEND_COUNT."
+fi
+
+log "Backend and frontend image definitions validated."
+
+# --------------------------------------------------
+# Validate image tags
+# --------------------------------------------------
+
+log "Validating existing image tags..."
+
+TAG_COUNT=$(grep -Ec '^[[:space:]]*newTag:[[:space:]]*"[0-9]+"[[:space:]]*$' "$DEV_OVERLAY_FILE" || true)
+
+if [[ "$TAG_COUNT" -ne 2 ]]; then
+    error "Expected exactly two numeric newTag entries; found $TAG_COUNT."
+fi
+
+log "Both image tags validated."
 
 # --------------------------------------------------
 # Update image tags
 # --------------------------------------------------
 
-log "Updating backend image tag..."
+log "Updating backend and frontend image tags..."
 
 sed -i -E \
-    "s|(${BACKEND_IMAGE_REGEX}:)[^[:space:]#]+|\1${BUILD_ID}|" \
-    "$BACKEND_FILE"
-
-log "Updating frontend image tag..."
-
-sed -i -E \
-    "s|(${FRONTEND_IMAGE_REGEX}:)[^[:space:]#]+|\1${BUILD_ID}|" \
-    "$FRONTEND_FILE"
+    's/^([[:space:]]*newTag:[[:space:]]*")[0-9]+("[[:space:]]*)$/\1'"${BUILD_ID}"'\2/' \
+    "$DEV_OVERLAY_FILE"
 
 # --------------------------------------------------
-# Verify updated image references
+# Verify updated image tags
 # --------------------------------------------------
 
 log "Verifying updated image tags..."
 
-EXPECTED_BACKEND="${BACKEND_IMAGE}:${BUILD_ID}"
-EXPECTED_FRONTEND="${FRONTEND_IMAGE}:${BUILD_ID}"
+UPDATED_TAG_COUNT=$(grep -Ec "^[[:space:]]*newTag:[[:space:]]*\"${BUILD_ID}\"[[:space:]]*$" "$DEV_OVERLAY_FILE" || true)
 
-EXPECTED_BACKEND_REGEX="${EXPECTED_BACKEND//./\\.}"
-EXPECTED_FRONTEND_REGEX="${EXPECTED_FRONTEND//./\\.}"
-
-if ! grep -Eq \
-    "^[[:space:]]*image:[[:space:]]*${EXPECTED_BACKEND_REGEX}[[:space:]]*(#.*)?$" \
-    "$BACKEND_FILE"; then
-
-    error "Backend image verification failed. Expected: $EXPECTED_BACKEND"
+if [[ "$UPDATED_TAG_COUNT" -ne 2 ]]; then
+    error "Image tag verification failed. Expected two tags with Build ID: $BUILD_ID"
 fi
 
-log "Backend image verification passed."
-
-if ! grep -Eq \
-    "^[[:space:]]*image:[[:space:]]*${EXPECTED_FRONTEND_REGEX}[[:space:]]*(#.*)?$" \
-    "$FRONTEND_FILE"; then
-
-    error "Frontend image verification failed. Expected: $EXPECTED_FRONTEND"
-fi
-
-log "Frontend image verification passed."
+log "Backend and frontend image tag verification passed."
 
 # --------------------------------------------------
-# Verify database image remains unchanged
+# Validate final Kustomize output
 # --------------------------------------------------
 
-if ! grep -Eq \
-    '^[[:space:]]*image:[[:space:]]*mysql:8\.0([[:space:]]|$|#)' \
-    "$DATABASE_FILE"; then
+log "Validating Kustomize build..."
 
-    error "Database image changed unexpectedly."
+if ! kubectl kustomize kubernetes/overlays/dev > /dev/null; then
+    error "Kustomize validation failed."
 fi
 
-log "Database image remains unchanged."
+log "Kustomize validation passed."
 
 # --------------------------------------------------
 # Display final result
@@ -169,11 +130,9 @@ log "Database image remains unchanged."
 log "Image update completed successfully."
 
 echo
-echo "Updated image references:"
+echo "Updated image tags:"
 
-grep -E '^[[:space:]]*image:' "$BACKEND_FILE"
-grep -E '^[[:space:]]*image:' "$FRONTEND_FILE"
-grep -E '^[[:space:]]*image:' "$DATABASE_FILE"
+grep -E 'newTag:' "$DEV_OVERLAY_FILE"
 
 echo
 log "All validations passed."
