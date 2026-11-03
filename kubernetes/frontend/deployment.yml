@@ -20,7 +20,7 @@ spec:
       containers:
         - name: frontend
 
-          image: elitebookacr2026srijan.azurecr.io/frontend:latest
+          image: elitebookacr2026srijan.azurecr.io/frontend:13
           imagePullPolicy: Always
 
           ports:

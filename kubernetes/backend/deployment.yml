@@ -20,7 +20,7 @@ spec:
       containers:
         - name: backend
 
-          image: elitebookacr2026srijan.azurecr.io/backend:latest
+          image: elitebookacr2026srijan.azurecr.io/backend:13
           imagePullPolicy: Always
 
           ports:
