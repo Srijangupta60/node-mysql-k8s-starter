@@ -100,3 +100,27 @@ stages:
         repository: $(backendImage)
         tags: |
           $(imageTag)
+
+
+- stage: Update_K8s_Manifests
+  displayName: Update Kubernetes Manifests
+  dependsOn: Push_D_Images
+  condition: succeeded()
+
+  jobs:
+  - job: UpdateManifests
+    displayName: Update Image Tags
+
+    steps:
+    - checkout: self
+      persistCredentials: 'true'
+    
+    - script: |
+        chmod +x scripts/update-k8s-images.sh
+        ./scripts/update-k8s-images.sh "$(Build.BuildId)"
+      displayName: Update and Validate Kubernetes Image Tags
+
+    - script: |
+        chmod +x scripts/commit-and-push-manifests.sh
+        ./scripts/commit-and-push-manifests.sh "$(Build.BuildId)" "$(Build.SourceBranch)"
+      displayName: Commit and Push Updated Manifests
