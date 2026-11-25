@@ -23,6 +23,7 @@
 # Terraform plan files
 *.tfplan
 *.plan
+tfplan
 
 # Terraform crash logs
 crash.log
@@ -37,3 +38,4 @@ override.tf.json
 # Terraform CLI configuration
 .terraformrc
 terraform.rc
+tfplan
