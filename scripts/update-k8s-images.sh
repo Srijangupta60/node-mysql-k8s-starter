@@ -10,7 +10,7 @@ set -Eeuo pipefail
 ACR="elitebookacr2026srijan.azurecr.io"
 BUILD_ID="${1:-}"
 
-DEV_OVERLAY_FILE="kubernetes/overlays/dev/kustomization.yaml"
+ENVIRONMENTS=("dev" "qe" "prod")
 
 BACKEND_IMAGE="${ACR}/backend"
 FRONTEND_IMAGE="${ACR}/frontend"
@@ -29,110 +29,74 @@ error() {
 }
 
 # --------------------------------------------------
-# Validate build ID
+# Validate Build ID
 # --------------------------------------------------
-
-log "Validating build ID..."
-
-if [[ -z "$BUILD_ID" ]]; then
-    error "Build ID is missing. Usage: $0 <BUILD_ID>"
-fi
 
 if [[ ! "$BUILD_ID" =~ ^[0-9]+$ ]]; then
-    error "Invalid build ID: '$BUILD_ID'. Expected a numeric Azure DevOps Build ID."
+    error "Invalid or missing Build ID."
 fi
 
-log "Build ID validated: $BUILD_ID"
+log "Processing Build ID: $BUILD_ID"
 
 # --------------------------------------------------
-# Validate required file
+# Update all environment overlays
 # --------------------------------------------------
 
-log "Checking Kustomize overlay..."
+for ENV in "${ENVIRONMENTS[@]}"; do
 
-[[ -f "$DEV_OVERLAY_FILE" ]] || error "Required file not found: $DEV_OVERLAY_FILE"
+    FILE="kubernetes/overlays/${ENV}/kustomization.yaml"
+    TAG="${ENV}-${BUILD_ID}"
 
-log "Development overlay file exists."
+    log "Processing ${ENV} environment..."
 
-# --------------------------------------------------
-# Validate image references
-# --------------------------------------------------
+    [[ -f "$FILE" ]] || error "Overlay not found: $FILE"
 
-log "Validating backend and frontend image definitions..."
+    BACKEND_COUNT=$(grep -Fc "name: ${BACKEND_IMAGE}" "$FILE" || true)
+    FRONTEND_COUNT=$(grep -Fc "name: ${FRONTEND_IMAGE}" "$FILE" || true)
 
-BACKEND_COUNT=$(grep -Fc "name: ${BACKEND_IMAGE}" "$DEV_OVERLAY_FILE" || true)
-FRONTEND_COUNT=$(grep -Fc "name: ${FRONTEND_IMAGE}" "$DEV_OVERLAY_FILE" || true)
+    [[ "$BACKEND_COUNT" -eq 1 ]] ||
+        error "Expected exactly one backend image definition in $FILE"
 
-if [[ "$BACKEND_COUNT" -ne 1 ]]; then
-    error "Expected exactly one backend image definition; found $BACKEND_COUNT."
-fi
+    [[ "$FRONTEND_COUNT" -eq 1 ]] ||
+        error "Expected exactly one frontend image definition in $FILE"
 
-if [[ "$FRONTEND_COUNT" -ne 1 ]]; then
-    error "Expected exactly one frontend image definition; found $FRONTEND_COUNT."
-fi
+    TAG_COUNT=$(grep -Ec '^[[:space:]]*newTag:[[:space:]]*"[0-9]+"[[:space:]]*$' "$FILE" || true)
 
-log "Backend and frontend image definitions validated."
+    [[ "$TAG_COUNT" -eq 2 ]] ||
+        error "Expected exactly two numeric image tags in $FILE"
 
-# --------------------------------------------------
-# Validate image tags
-# --------------------------------------------------
+    # Update both image tags for this environment
+    sed -i -E \
+        's/^([[:space:]]*newTag:[[:space:]]*")[0-9]+("[[:space:]]*)$/\1'"${TAG}"'\2/' \
+        "$FILE"
 
-log "Validating existing image tags..."
+    # Verify updated tags
+    UPDATED_TAG_COUNT=$(grep -Fc "newTag: \"${TAG}\"" "$FILE" || true)
 
-TAG_COUNT=$(grep -Ec '^[[:space:]]*newTag:[[:space:]]*"[0-9]+"[[:space:]]*$' "$DEV_OVERLAY_FILE" || true)
+    [[ "$UPDATED_TAG_COUNT" -eq 2 ]] ||
+        error "Tag verification failed in $FILE"
 
-if [[ "$TAG_COUNT" -ne 2 ]]; then
-    error "Expected exactly two numeric newTag entries; found $TAG_COUNT."
-fi
+    # Validate Kustomize output
+    if ! kubectl kustomize "kubernetes/overlays/${ENV}" > /dev/null; then
+        error "Kustomize validation failed for ${ENV}"
+    fi
 
-log "Both image tags validated."
+    log "${ENV} updated successfully with tag ${TAG}"
 
-# --------------------------------------------------
-# Update image tags
-# --------------------------------------------------
-
-log "Updating backend and frontend image tags..."
-
-sed -i -E \
-    's/^([[:space:]]*newTag:[[:space:]]*")[0-9]+("[[:space:]]*)$/\1'"${BUILD_ID}"'\2/' \
-    "$DEV_OVERLAY_FILE"
+done
 
 # --------------------------------------------------
-# Verify updated image tags
+# Final result
 # --------------------------------------------------
-
-log "Verifying updated image tags..."
-
-UPDATED_TAG_COUNT=$(grep -Ec "^[[:space:]]*newTag:[[:space:]]*\"${BUILD_ID}\"[[:space:]]*$" "$DEV_OVERLAY_FILE" || true)
-
-if [[ "$UPDATED_TAG_COUNT" -ne 2 ]]; then
-    error "Image tag verification failed. Expected two tags with Build ID: $BUILD_ID"
-fi
-
-log "Backend and frontend image tag verification passed."
-
-# --------------------------------------------------
-# Validate final Kustomize output
-# --------------------------------------------------
-
-log "Validating Kustomize build..."
-
-if ! kubectl kustomize kubernetes/overlays/dev > /dev/null; then
-    error "Kustomize validation failed."
-fi
-
-log "Kustomize validation passed."
-
-# --------------------------------------------------
-# Display final result
-# --------------------------------------------------
-
-log "Image update completed successfully."
 
 echo
-echo "Updated image tags:"
+log "All environment image tags updated successfully."
 
-grep -E 'newTag:' "$DEV_OVERLAY_FILE"
+for ENV in "${ENVIRONMENTS[@]}"; do
+    echo
+    echo "${ENV^^}:"
+    grep -E 'newTag:' "kubernetes/overlays/${ENV}/kustomization.yaml"
+done
 
 echo
-log "All validations passed."
+log "All Kustomize validations passed."

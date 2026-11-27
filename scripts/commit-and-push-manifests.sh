@@ -10,7 +10,11 @@ set -Eeuo pipefail
 BUILD_ID="${1:-}"
 SOURCE_BRANCH="${2:-}"
 
-DEV_OVERLAY_FILE="kubernetes/overlays/dev/kustomization.yaml"
+OVERLAY_FILES=(
+    "kubernetes/overlays/dev/kustomization.yaml"
+    "kubernetes/overlays/qe/kustomization.yaml"
+    "kubernetes/overlays/prod/kustomization.yaml"
+)
 
 # --------------------------------------------------
 # Logging and error handling
@@ -41,9 +45,7 @@ fi
 
 BRANCH_NAME="${SOURCE_BRANCH#refs/heads/}"
 
-if [[ -z "$BRANCH_NAME" ]]; then
-    error "Branch name is empty."
-fi
+[[ -n "$BRANCH_NAME" ]] || error "Branch name is empty."
 
 # --------------------------------------------------
 # Validate repository and files
@@ -53,7 +55,9 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     error "Current directory is not a Git repository."
 fi
 
-[[ -f "$DEV_OVERLAY_FILE" ]] || error "Required overlay not found: $DEV_OVERLAY_FILE"
+for FILE in "${OVERLAY_FILES[@]}"; do
+    [[ -f "$FILE" ]] || error "Required overlay not found: $FILE"
+done
 
 # --------------------------------------------------
 # Configure Git identity
@@ -63,12 +67,12 @@ git config user.email "azure-pipeline@devops.local"
 git config user.name "Azure DevOps Pipeline"
 
 # --------------------------------------------------
-# Stage development overlay changes
+# Stage all environment overlays
 # --------------------------------------------------
 
-log "Staging updated development overlay..."
+log "Staging DEV, QE and PROD overlays..."
 
-git add "$DEV_OVERLAY_FILE"
+git add "${OVERLAY_FILES[@]}"
 
 # --------------------------------------------------
 # Check for changes
@@ -83,7 +87,7 @@ fi
 # Commit changes
 # --------------------------------------------------
 
-COMMIT_MESSAGE="Update Kubernetes images to build ${BUILD_ID} [skip ci]"
+COMMIT_MESSAGE="Update Kubernetes images for build ${BUILD_ID} [skip ci]"
 
 log "Creating commit..."
 
@@ -97,4 +101,5 @@ log "Pushing changes to branch: $BRANCH_NAME"
 
 git push origin "HEAD:${SOURCE_BRANCH}"
 
-log "Development overlay changes successfully committed and pushed."
+log "All environment overlays successfully committed and pushed."
+
