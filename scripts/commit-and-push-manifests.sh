@@ -10,11 +10,9 @@ set -Eeuo pipefail
 BUILD_ID="${1:-}"
 SOURCE_BRANCH="${2:-}"
 
-OVERLAY_FILES=(
-    "kubernetes/overlays/dev/kustomization.yaml"
-    "kubernetes/overlays/qe/kustomization.yaml"
-    "kubernetes/overlays/prod/kustomization.yaml"
-)
+DEPLOY_DEV="${3:-false}"
+DEPLOY_QE="${4:-false}"
+DEPLOY_PROD="${5:-false}"
 
 # --------------------------------------------------
 # Logging and error handling
@@ -35,29 +33,40 @@ trap 'error "Script failed at line $LINENO."' ERR
 # Validate inputs
 # --------------------------------------------------
 
-if [[ ! "$BUILD_ID" =~ ^[0-9]+$ ]]; then
+[[ "$BUILD_ID" =~ ^[0-9]+$ ]] ||
     error "Invalid or missing Build ID."
-fi
 
-if [[ "$SOURCE_BRANCH" != refs/heads/* ]]; then
+[[ "$SOURCE_BRANCH" == refs/heads/* ]] ||
     error "Invalid source branch: $SOURCE_BRANCH"
-fi
 
 BRANCH_NAME="${SOURCE_BRANCH#refs/heads/}"
 
-[[ -n "$BRANCH_NAME" ]] || error "Branch name is empty."
+[[ -n "$BRANCH_NAME" ]] ||
+    error "Branch name is empty."
 
-# --------------------------------------------------
-# Validate repository and files
-# --------------------------------------------------
+# Normalize checkbox values
+DEPLOY_DEV="${DEPLOY_DEV,,}"
+DEPLOY_QE="${DEPLOY_QE,,}"
+DEPLOY_PROD="${DEPLOY_PROD,,}"
 
-if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    error "Current directory is not a Git repository."
+# Validate selections
+for VALUE in "$DEPLOY_DEV" "$DEPLOY_QE" "$DEPLOY_PROD"; do
+    [[ "$VALUE" == "true" || "$VALUE" == "false" ]] ||
+        error "Invalid environment selection: $VALUE"
+done
+
+if [[ "$DEPLOY_DEV" == "false" &&
+      "$DEPLOY_QE" == "false" &&
+      "$DEPLOY_PROD" == "false" ]]; then
+    error "No environment selected. Select at least one environment."
 fi
 
-for FILE in "${OVERLAY_FILES[@]}"; do
-    [[ -f "$FILE" ]] || error "Required overlay not found: $FILE"
-done
+# --------------------------------------------------
+# Validate repository
+# --------------------------------------------------
+
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
+    error "Current directory is not a Git repository."
 
 # --------------------------------------------------
 # Configure Git identity
@@ -67,12 +76,30 @@ git config user.email "azure-pipeline@devops.local"
 git config user.name "Azure DevOps Pipeline"
 
 # --------------------------------------------------
-# Stage all environment overlays
+# Stage only selected environment overlays
 # --------------------------------------------------
 
-log "Staging DEV, QE and PROD overlays..."
+SELECTED_FILES=()
 
-git add "${OVERLAY_FILES[@]}"
+if [[ "$DEPLOY_DEV" == "true" ]]; then
+    SELECTED_FILES+=("kubernetes/overlays/dev/kustomization.yaml")
+fi
+
+if [[ "$DEPLOY_QE" == "true" ]]; then
+    SELECTED_FILES+=("kubernetes/overlays/qe/kustomization.yaml")
+fi
+
+if [[ "$DEPLOY_PROD" == "true" ]]; then
+    SELECTED_FILES+=("kubernetes/overlays/prod/kustomization.yaml")
+fi
+
+for FILE in "${SELECTED_FILES[@]}"; do
+    [[ -f "$FILE" ]] || error "Required overlay not found: $FILE"
+done
+
+log "Staging selected environment overlays..."
+
+git add -- "${SELECTED_FILES[@]}"
 
 # --------------------------------------------------
 # Check for changes
@@ -101,5 +128,4 @@ log "Pushing changes to branch: $BRANCH_NAME"
 
 git push origin "HEAD:${SOURCE_BRANCH}"
 
-log "All environment overlays successfully committed and pushed."
-
+log "Selected environment overlays successfully committed and pushed."

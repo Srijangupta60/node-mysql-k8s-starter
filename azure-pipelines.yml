@@ -1,13 +1,26 @@
 
 name: $(Build.BuildId)
 
-trigger:
-  branches:
-    include:
-      - feature/02-kustomize-qe-prod-alb-gateway
+trigger: none
 
 pool:
   name: EliteBook-SelfHosted
+
+parameters:
+- name: deployDev
+  displayName: Deploy DEV
+  type: boolean
+  default: false
+
+- name: deployQE
+  displayName: Deploy QE
+  type: boolean
+  default: false
+
+- name: deployProd
+  displayName: Deploy PROD
+  type: boolean
+  default: false
 
 variables:
   acrServiceConnection: acr-elitebook-connection
@@ -57,51 +70,73 @@ stages:
 
 
 # ==========================================
-# STAGE 2: PUSH DOCKER IMAGES TO ACR
+# STAGE 2: PUSH SELECTED ENVIRONMENT TAGS
 # ==========================================
 - stage: Push_D_Images
-  displayName: Push Docker Images to ACR
+  displayName: Push Selected Environment Images
   dependsOn: Build_D_Images
 
   jobs:
   - job: PushImages
-    displayName: Push Frontend and Backend Images
+    displayName: Push Selected Images
 
     steps:
 
-    # Download images from previous stage
     - task: DownloadPipelineArtifact@2
       displayName: Download Docker Images Artifact
       inputs:
         artifactName: docker-images
         targetPath: $(Pipeline.Workspace)/docker-images
 
-    # Load images into Docker
     - script: |
         docker load -i "$(Pipeline.Workspace)/docker-images/docker-images.tar"
       displayName: Load Docker Images
 
-    # Authenticate and push Frontend
     - task: Docker@2
-      displayName: Push Frontend Image
+      displayName: Login to ACR
       inputs:
-        command: push
+        command: login
         containerRegistry: $(acrServiceConnection)
-        repository: $(frontendImage)
-        tags: |
-          $(imageTag)
 
-    # Authenticate and push Backend
-    - task: Docker@2
-      displayName: Push Backend Image
-      inputs:
-        command: push
-        containerRegistry: $(acrServiceConnection)
-        repository: $(backendImage)
-        tags: |
-          $(imageTag)
+    - script: |
+        set -euo pipefail
+
+        ACR="$(acrLoginServer)"
+        BUILD_ID="$(Build.BuildId)"
+
+        for ENV in dev qe prod; do
+
+          case "$ENV" in
+            dev)  SELECTED="${DEPLOY_DEV,,}" ;;
+            qe)   SELECTED="${DEPLOY_QE,,}" ;;
+            prod) SELECTED="${DEPLOY_PROD,,}" ;;
+          esac
+
+          if [[ "$SELECTED" == "true" ]]; then
+
+            echo "Processing $ENV environment..."
+
+            docker tag "$ACR/frontend:$BUILD_ID" "$ACR/frontend:$ENV-$BUILD_ID"
+            docker tag "$ACR/backend:$BUILD_ID" "$ACR/backend:$ENV-$BUILD_ID"
+
+            docker push "$ACR/frontend:$ENV-$BUILD_ID"
+            docker push "$ACR/backend:$ENV-$BUILD_ID"
+
+          else
+            echo "Skipping $ENV environment."
+          fi
+
+        done
+      displayName: Tag and Push Selected Images
+      env:
+        DEPLOY_DEV: ${{ parameters.deployDev }}
+        DEPLOY_QE: ${{ parameters.deployQE }}
+        DEPLOY_PROD: ${{ parameters.deployProd }}
 
 
+# ==========================================
+# STAGE 3: UPDATE SELECTED KUBERNETES OVERLAYS
+# ==========================================
 - stage: Update_K8s_Manifests
   displayName: Update Kubernetes Manifests
   dependsOn: Push_D_Images
@@ -109,18 +144,38 @@ stages:
 
   jobs:
   - job: UpdateManifests
-    displayName: Update Image Tags
+    displayName: Update Selected Image Tags
 
     steps:
+
     - checkout: self
       persistCredentials: 'true'
-    
+
     - script: |
         chmod +x scripts/update-k8s-images.sh
-        ./scripts/update-k8s-images.sh "$(Build.BuildId)"
-      displayName: Update and Validate Kubernetes Image Tags
+
+        ./scripts/update-k8s-images.sh \
+          "$(Build.BuildId)" \
+          "$DEPLOY_DEV" \
+          "$DEPLOY_QE" \
+          "$DEPLOY_PROD"
+      displayName: Update Selected Kubernetes Overlays
+      env:
+        DEPLOY_DEV: ${{ parameters.deployDev }}
+        DEPLOY_QE: ${{ parameters.deployQE }}
+        DEPLOY_PROD: ${{ parameters.deployProd }}
 
     - script: |
         chmod +x scripts/commit-and-push-manifests.sh
-        ./scripts/commit-and-push-manifests.sh "$(Build.BuildId)" "$(Build.SourceBranch)"
-      displayName: Commit and Push Updated Manifests
+
+        ./scripts/commit-and-push-manifests.sh \
+          "$(Build.BuildId)" \
+          "$(Build.SourceBranch)" \
+          "$DEPLOY_DEV" \
+          "$DEPLOY_QE" \
+          "$DEPLOY_PROD"
+      displayName: Commit and Push Selected Overlays
+      env:
+        DEPLOY_DEV: ${{ parameters.deployDev }}
+        DEPLOY_QE: ${{ parameters.deployQE }}
+        DEPLOY_PROD: ${{ parameters.deployProd }}
