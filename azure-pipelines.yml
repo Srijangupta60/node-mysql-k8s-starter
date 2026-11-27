@@ -4,7 +4,7 @@ name: $(Build.BuildId)
 trigger:
   branches:
     include:
-      - feature/CI-CD-for-the-k8s-project
+      - feature/02-kustomize-qe-prod-alb-gateway
 
 pool:
   name: EliteBook-SelfHosted
