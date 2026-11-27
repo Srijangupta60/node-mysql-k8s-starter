@@ -11,8 +11,8 @@ resources:
 images:
   - name: elitebookacr2026srijan.azurecr.io/backend
     newName: elitebookacr2026srijan.azurecr.io/backend
-    newTag: "qe-17"
+    newTag: "qe-18"
 
   - name: elitebookacr2026srijan.azurecr.io/frontend
     newName: elitebookacr2026srijan.azurecr.io/frontend
-    newTag: "qe-17"
+    newTag: "qe-18"
