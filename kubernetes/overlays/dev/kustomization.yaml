@@ -13,8 +13,8 @@ patches:
 images:
   - name: elitebookacr2026srijan.azurecr.io/backend
     newName: elitebookacr2026srijan.azurecr.io/backend
-    newTag: "dev-18"
+    newTag: "dev-19"
 
   - name: elitebookacr2026srijan.azurecr.io/frontend
     newName: elitebookacr2026srijan.azurecr.io/frontend
-    newTag: "dev-18"
+    newTag: "dev-19"
