@@ -3,21 +3,15 @@
 
 set -Eeuo pipefail
 
-# --------------------------------------------------
-# Configuration
-# --------------------------------------------------
-
 ACR="elitebookacr2026srijan.azurecr.io"
 BUILD_ID="${1:-}"
 
-DEV_OVERLAY_FILE="kubernetes/overlays/dev/kustomization.yaml"
+DEPLOY_DEV="${2:-false}"
+DEPLOY_QE="${3:-false}"
+DEPLOY_PROD="${4:-false}"
 
 BACKEND_IMAGE="${ACR}/backend"
 FRONTEND_IMAGE="${ACR}/frontend"
-
-# --------------------------------------------------
-# Logging and error handling
-# --------------------------------------------------
 
 log() {
     echo "[INFO] $*"
@@ -28,111 +22,79 @@ error() {
     exit 1
 }
 
-# --------------------------------------------------
-# Validate build ID
-# --------------------------------------------------
+# Validate Build ID
+[[ "$BUILD_ID" =~ ^[0-9]+$ ]] ||
+    error "Invalid or missing Build ID."
 
-log "Validating build ID..."
+# Normalize checkbox values
+DEPLOY_DEV="${DEPLOY_DEV,,}"
+DEPLOY_QE="${DEPLOY_QE,,}"
+DEPLOY_PROD="${DEPLOY_PROD,,}"
 
-if [[ -z "$BUILD_ID" ]]; then
-    error "Build ID is missing. Usage: $0 <BUILD_ID>"
+# Validate selections
+for VALUE in "$DEPLOY_DEV" "$DEPLOY_QE" "$DEPLOY_PROD"; do
+    [[ "$VALUE" == "true" || "$VALUE" == "false" ]] ||
+        error "Invalid environment selection: $VALUE"
+done
+
+if [[ "$DEPLOY_DEV" == "false" &&
+      "$DEPLOY_QE" == "false" &&
+      "$DEPLOY_PROD" == "false" ]]; then
+    error "No environment selected. Select at least one environment."
 fi
 
-if [[ ! "$BUILD_ID" =~ ^[0-9]+$ ]]; then
-    error "Invalid build ID: '$BUILD_ID'. Expected a numeric Azure DevOps Build ID."
-fi
+log "Processing Build ID: $BUILD_ID"
 
-log "Build ID validated: $BUILD_ID"
+for ENV in dev qe prod; do
 
-# --------------------------------------------------
-# Validate required file
-# --------------------------------------------------
+    case "$ENV" in
+        dev)  SELECTED="$DEPLOY_DEV" ;;
+        qe)   SELECTED="$DEPLOY_QE" ;;
+        prod) SELECTED="$DEPLOY_PROD" ;;
+    esac
 
-log "Checking Kustomize overlay..."
+    if [[ "$SELECTED" != "true" ]]; then
+        log "Skipping $ENV environment."
+        continue
+    fi
 
-[[ -f "$DEV_OVERLAY_FILE" ]] || error "Required file not found: $DEV_OVERLAY_FILE"
+    FILE="kubernetes/overlays/${ENV}/kustomization.yaml"
+    TAG="${ENV}-${BUILD_ID}"
 
-log "Development overlay file exists."
+    log "Updating $ENV environment with tag $TAG"
 
-# --------------------------------------------------
-# Validate image references
-# --------------------------------------------------
+    [[ -f "$FILE" ]] ||
+        error "Overlay not found: $FILE"
 
-log "Validating backend and frontend image definitions..."
+    BACKEND_COUNT=$(grep -Fc "name: ${BACKEND_IMAGE}" "$FILE" || true)
+    FRONTEND_COUNT=$(grep -Fc "name: ${FRONTEND_IMAGE}" "$FILE" || true)
 
-BACKEND_COUNT=$(grep -Fc "name: ${BACKEND_IMAGE}" "$DEV_OVERLAY_FILE" || true)
-FRONTEND_COUNT=$(grep -Fc "name: ${FRONTEND_IMAGE}" "$DEV_OVERLAY_FILE" || true)
+    [[ "$BACKEND_COUNT" -eq 1 ]] ||
+        error "Expected exactly one backend image definition in $FILE"
 
-if [[ "$BACKEND_COUNT" -ne 1 ]]; then
-    error "Expected exactly one backend image definition; found $BACKEND_COUNT."
-fi
+    [[ "$FRONTEND_COUNT" -eq 1 ]] ||
+        error "Expected exactly one frontend image definition in $FILE"
 
-if [[ "$FRONTEND_COUNT" -ne 1 ]]; then
-    error "Expected exactly one frontend image definition; found $FRONTEND_COUNT."
-fi
+    TAG_COUNT=$(grep -Ec '^[[:space:]]*newTag:[[:space:]]*"[^"]+"[[:space:]]*$' "$FILE" || true)
 
-log "Backend and frontend image definitions validated."
+    [[ "$TAG_COUNT" -eq 2 ]] ||
+        error "Expected exactly two image tags in $FILE"
 
-# --------------------------------------------------
-# Validate image tags
-# --------------------------------------------------
+    sed -i -E \
+        's|^([[:space:]]*newTag:[[:space:]]*")[^"]+("[[:space:]]*)$|\1'"${TAG}"'\2|' \
+        "$FILE"
 
-log "Validating existing image tags..."
+    UPDATED_TAG_COUNT=$(grep -Fc "newTag: \"${TAG}\"" "$FILE" || true)
 
-TAG_COUNT=$(grep -Ec '^[[:space:]]*newTag:[[:space:]]*"[0-9]+"[[:space:]]*$' "$DEV_OVERLAY_FILE" || true)
+    [[ "$UPDATED_TAG_COUNT" -eq 2 ]] ||
+        error "Tag verification failed in $FILE"
 
-if [[ "$TAG_COUNT" -ne 2 ]]; then
-    error "Expected exactly two numeric newTag entries; found $TAG_COUNT."
-fi
+    kubectl kustomize "kubernetes/overlays/${ENV}" > /dev/null ||
+        error "Kustomize validation failed for $ENV"
 
-log "Both image tags validated."
+    log "$ENV overlay updated and validated successfully."
 
-# --------------------------------------------------
-# Update image tags
-# --------------------------------------------------
-
-log "Updating backend and frontend image tags..."
-
-sed -i -E \
-    's/^([[:space:]]*newTag:[[:space:]]*")[0-9]+("[[:space:]]*)$/\1'"${BUILD_ID}"'\2/' \
-    "$DEV_OVERLAY_FILE"
-
-# --------------------------------------------------
-# Verify updated image tags
-# --------------------------------------------------
-
-log "Verifying updated image tags..."
-
-UPDATED_TAG_COUNT=$(grep -Ec "^[[:space:]]*newTag:[[:space:]]*\"${BUILD_ID}\"[[:space:]]*$" "$DEV_OVERLAY_FILE" || true)
-
-if [[ "$UPDATED_TAG_COUNT" -ne 2 ]]; then
-    error "Image tag verification failed. Expected two tags with Build ID: $BUILD_ID"
-fi
-
-log "Backend and frontend image tag verification passed."
-
-# --------------------------------------------------
-# Validate final Kustomize output
-# --------------------------------------------------
-
-log "Validating Kustomize build..."
-
-if ! kubectl kustomize kubernetes/overlays/dev > /dev/null; then
-    error "Kustomize validation failed."
-fi
-
-log "Kustomize validation passed."
-
-# --------------------------------------------------
-# Display final result
-# --------------------------------------------------
-
-log "Image update completed successfully."
+done
 
 echo
-echo "Updated image tags:"
-
-grep -E 'newTag:' "$DEV_OVERLAY_FILE"
-
-echo
-log "All validations passed."
+log "Selected environment overlays updated successfully."

@@ -42,6 +42,9 @@ resource "azurerm_kubernetes_cluster" "main" {
 
   dns_prefix = var.aks_dns_prefix
 
+  oidc_issuer_enabled       = true
+  workload_identity_enabled = true
+
   # Free AKS management tier
   sku_tier = "Free"
 

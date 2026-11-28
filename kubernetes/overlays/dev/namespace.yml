@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: crud-app-dev
+  name: crud-dev
   labels:
     app: crud-app
     environment: dev
