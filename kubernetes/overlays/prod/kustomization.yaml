@@ -11,8 +11,8 @@ resources:
 images:
   - name: elitebookacr2026srijan.azurecr.io/backend
     newName: elitebookacr2026srijan.azurecr.io/backend
-    newTag: "prod-18"
+    newTag: "prod-20"
 
   - name: elitebookacr2026srijan.azurecr.io/frontend
     newName: elitebookacr2026srijan.azurecr.io/frontend
-    newTag: "prod-18"
+    newTag: "prod-20"
