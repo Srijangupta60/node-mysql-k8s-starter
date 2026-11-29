@@ -30,3 +30,21 @@ variable "container_name" {
   type        = string
   default     = "tfstate"
 }
+
+variable "atlantis_vm_principal_id" {
+  description = "System Assigned Managed Identity Object ID of the Atlantis VM"
+  type        = string
+  default     = null
+}
+
+variable "atlantis_project_resource_group_name" {
+  description = "Resource Group containing the project's Azure infrastructure"
+  type        = string
+  default     = null
+}
+
+variable "atlantis_aks_node_resource_group_name" {
+  description = "AKS-managed Resource Group"
+  type        = string
+  default     = null
+}
