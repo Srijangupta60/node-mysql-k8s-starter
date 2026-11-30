@@ -1035,4 +1035,4 @@ The complete project workflow can be summarized as follows:
 
 `*` Argo CD must have an Application resource configured for the relevant repository and overlay before it can synchronize these application workloads.
 
-The project demonstrates a complete learning path from a locally running Docker Compose application to an Azure-hosted Kubernetes deployment using Terraform, Azure DevOps, ACR, Kustomize, and Argo CD.
+The project demonstrates a complete learning path from a locally running Docker Compose application to an Azure-hosted Kubernetes deployment using Terraform, Azure DevOps, ACR, Kustomize, and Argo CD.c
