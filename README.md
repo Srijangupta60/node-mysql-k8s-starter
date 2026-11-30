@@ -981,6 +981,440 @@ terraform destroy
 
 ---
 
+# Part E: Atlantis - Terraform Pull Request Automation
+
+## 27. What Is Atlantis?
+
+Atlantis automates Terraform workflows through Azure DevOps pull requests.
+
+In this project, Atlantis runs as a Docker container on the South India VM that is also used as the Azure DevOps self-hosted agent. It receives Azure DevOps Service Hook events, checks out the pull request branch, and runs Terraform commands for the project configured in \`atlantis.yaml\`.
+
+The workflow is:
+
+1. Create a feature branch and make a Terraform change.
+2. Push the branch to Azure Repos and create a pull request.
+3. Azure DevOps sends the pull request event to Atlantis.
+4. Atlantis automatically runs \`terraform plan\` and posts the result in the pull request.
+5. Review the plan.
+6. Add the \`atlantis apply\` comment only when the proposed changes are approved.
+7. Atlantis applies the approved Terraform changes and reports the result.
+
+Atlantis does not replace Terraform. It runs Terraform on behalf of the pull request workflow.
+
+## 28. Atlantis Components Used in This Project
+
+| Component | Configuration |
+|---|---|
+| Host VM | \`vm-elitebook-agent-south\` |
+| VM administrator | \`azureagent\` |
+| Atlantis version | \`v0.48.2\` |
+| Docker image | \`ghcr.io/runatlantis/atlantis:v0.48.2\` |
+| Atlantis port | \`4141\` |
+| Atlantis URL format | \`https://<VM_PUBLIC_IP>:4141\` |
+| Terraform project directory | \`terraform\` |
+| Atlantis workspace | \`default\` |
+| Terraform version | \`v1.17.0\` |
+| Git provider | Azure DevOps |
+| Azure authentication | VM system-assigned managed identity |
+
+The VM public IP can be retrieved from Terraform:
+
+\`\`\`bash
+cd terraform
+terraform output -raw agent_south_vm_public_ip
+\`\`\`
+
+## 29. Configure the Atlantis Azure Managed Identity
+
+Atlantis needs permission to read and update the Terraform remote state and manage the Azure resources declared in the Terraform project.
+
+The South India VM has a system-assigned managed identity. The bootstrap configuration contains optional variables that grant this identity the required access.
+
+### 29.1 Retrieve the VM managed identity and AKS node resource group
+
+Run these commands from a machine authenticated to the correct Azure subscription:
+
+\`\`\`bash
+az login
+az account set --subscription "<AZURE_SUBSCRIPTION_ID>"
+
+ATLANTIS_PRINCIPAL_ID=$(az vm show \
+  --resource-group rg-node-mysql-devops \
+  --name vm-elitebook-agent-south \
+  --query identity.principalId \
+  --output tsv)
+
+AKS_NODE_RESOURCE_GROUP=$(az aks show \
+  --resource-group rg-node-mysql-devops \
+  --name aks-elitebook-devops \
+  --query nodeResourceGroup \
+  --output tsv)
+
+echo "$ATLANTIS_PRINCIPAL_ID"
+echo "$AKS_NODE_RESOURCE_GROUP"
+\`\`\`
+
+Do not guess the AKS-managed resource group name. Retrieve it from the cluster as shown above.
+
+### 29.2 Add the Atlantis values to the bootstrap variables
+
+Open \`terraform-bootstrap/terraform.tfvars\`. Keep the existing subscription and Storage Account settings, and add the following values:
+
+\`\`\`hcl
+atlantis_vm_principal_id                = "<ATLANTIS_PRINCIPAL_ID>"
+atlantis_project_resource_group_name    = "rg-node-mysql-devops"
+atlantis_aks_node_resource_group_name   = "<AKS_NODE_RESOURCE_GROUP>"
+\`\`\`
+
+Replace the two placeholders with the values returned by the previous commands.
+
+### 29.3 Apply the bootstrap RBAC configuration
+
+Run the bootstrap Terraform configuration again so it can create the conditional Atlantis role assignments:
+
+\`\`\`bash
+cd terraform-bootstrap
+terraform init
+terraform validate
+terraform plan
+terraform apply
+\`\`\`
+
+The Atlantis VM identity receives these permissions:
+
+| Scope | Role | Purpose |
+|---|---|---|
+| Terraform state Blob Container | Storage Blob Data Contributor | Read and write the remote Terraform state |
+| Main project Resource Group | Contributor | Manage project resources |
+| Main project Resource Group | Role Based Access Control Administrator | Manage required role assignments |
+| AKS-managed Resource Group | Role Based Access Control Administrator | Manage required AKS-managed role assignments |
+
+These are powerful permissions. They are assigned to the Atlantis VM identity so Terraform can perform the operations defined by this project. Do not grant them to an unrelated identity.
+
+### 29.4 Verify managed identity authentication on the VM
+
+Connect to the VM using its SSH public IP and the private key associated with the public key supplied to Terraform:
+
+\`\`\`bash
+ssh -i <PATH_TO_PRIVATE_KEY> azureagent@<VM_PUBLIC_IP>
+\`\`\`
+
+On the VM, authenticate through its managed identity:
+
+\`\`\`bash
+az login --identity
+az account show
+\`\`\`
+
+The identity shown must be the VM's managed identity. The Atlantis container uses managed identity authentication for Azure; do not put an Azure client secret or certificate in its environment file.
+
+## 30. Prepare the Atlantis Host Directories
+
+On the South India VM, create the directories used by the Atlantis container:
+
+\`\`\`bash
+mkdir -p /home/azureagent/atlantis/data
+mkdir -p /home/azureagent/atlantis/certs
+mkdir -p /home/azureagent/atlantis/ssh
+chmod 700 /home/azureagent/atlantis
+\`\`\`
+
+The directories are mounted into the container as follows:
+
+| Host directory | Container directory | Purpose |
+|---|---|---|
+| \`/home/azureagent/atlantis/data\` | \`/home/atlantis/.atlantis\` | Atlantis working data and checked-out repositories |
+| \`/home/azureagent/atlantis/certs\` | \`/etc/atlantis/certs\` | HTTPS certificate and private key |
+| \`/home/azureagent/atlantis/ssh\` | \`/home/atlantis/ssh\` | SSH public key used by the Terraform configuration |
+
+Copy the SSH public key to the mounted directory and ensure the file path matches the Terraform variable:
+
+\`\`\`bash
+cp <PATH_TO_PUBLIC_KEY> /home/azureagent/atlantis/ssh/elitebook-agent.pub
+\`\`\`
+
+The Terraform variable used by this project is:
+
+\`\`\`text
+/home/atlantis/ssh/elitebook-agent.pub
+\`\`\`
+
+The matching private key must remain private and must not be committed to Git.
+
+The TLS certificate and matching private key must be placed in the host certificate directory. The container expects the corresponding paths configured in its environment file. Use a certificate appropriate for the public hostname or IP used by the Atlantis URL. The repository does not generate or store these certificate files.
+
+## 31. Create the Azure DevOps Personal Access Token
+
+Atlantis needs an Azure DevOps identity that can read the repository and write pull request status/comments.
+
+In Azure DevOps:
+
+1. Open User Settings.
+2. Select Personal access tokens.
+3. Create a new token with an appropriate expiry.
+4. Give it access to the project/repository used by Atlantis.
+5. Grant the minimum scopes required by Atlantis:
+   - Code: Read & Write
+   - Code: Status
+   - Member Entitlement Management: Read
+6. Create the token and copy it immediately.
+
+Store the token securely. Do not paste it into this README, a Terraform file, or a committed pipeline variable file.
+
+## 32. Configure the Atlantis Environment File
+
+Create the environment file on the VM:
+
+\`\`\`bash
+nano /home/azureagent/atlantis/.env
+\`\`\`
+
+The file contains the Azure DevOps connection, webhook authentication, Atlantis URL, TLS paths, Terraform version, and Azure managed identity settings.
+
+Use the following template. Replace every placeholder with the correct value. Do not commit this file:
+
+\`\`\`dotenv
+# Azure DevOps API identity
+ATLANTIS_AZUREDEVOPS_USER=<AZURE_DEVOPS_USERNAME>
+ATLANTIS_AZUREDEVOPS_TOKEN=<AZURE_DEVOPS_PAT>
+ATLANTIS_AZUREDEVOPS_HOSTNAME=dev.azure.com
+
+# Azure DevOps Service Hook Basic Authentication
+ATLANTIS_AZUREDEVOPS_WEBHOOK_USER=<WEBHOOK_BASIC_AUTH_USERNAME>
+ATLANTIS_AZUREDEVOPS_WEBHOOK_PASSWORD=<LONG_RANDOM_WEBHOOK_PASSWORD>
+
+# Restrict Atlantis to this Azure DevOps repository
+ATLANTIS_REPO_ALLOWLIST=dev.azure.com/JSDevops2026/EliteBook/node-mysql-k8s-starter
+
+# Atlantis listener and public URL
+ATLANTIS_PORT=4141
+ATLANTIS_ATLANTIS_URL=https://<VM_PUBLIC_IP>:4141
+
+# Terraform version used by this project
+ATLANTIS_DEFAULT_TF_VERSION=v1.17.0
+
+# TLS certificate and matching private key inside the container
+ATLANTIS_SSL_CERT_FILE=/etc/atlantis/certs/<CERTIFICATE_FILE>
+ATLANTIS_SSL_KEY_FILE=/etc/atlantis/certs/<PRIVATE_KEY_FILE>
+
+# Protect the Atlantis web UI
+ATLANTIS_WEB_BASIC_AUTH=true
+ATLANTIS_WEB_USERNAME=atlantis-admin
+ATLANTIS_WEB_PASSWORD=<LONG_RANDOM_UI_PASSWORD>
+
+# AzureRM provider and Azure Blob backend authentication
+ARM_USE_MSI=true
+ARM_USE_CLI=false
+ARM_USE_AZUREAD=true
+ARM_SUBSCRIPTION_ID=<AZURE_SUBSCRIPTION_ID>
+
+# Terraform input variables required by this repository
+TF_VAR_subscription_id=<AZURE_SUBSCRIPTION_ID>
+TF_VAR_agent_ssh_public_key_path=/home/atlantis/ssh/elitebook-agent.pub
+TF_VAR_agent_ssh_source_ip_cidr=<YOUR_CURRENT_PUBLIC_IP>/32
+TF_VAR_acr_name=elitebookacr2026srijan
+\`\`\`
+
+The \`ATLANTIS_ATLANTIS_URL\` spelling is intentional: Atlantis derives environment variable names by prefixing the flag name with \`ATLANTIS_\`. The flag is \`--atlantis-url\`, so its environment variable is \`ATLANTIS_ATLANTIS_URL\`.
+
+The Terraform project declares four required input variables. The \`TF_VAR_...\` variables above provide those values to Terraform without committing a \`.tfvars\` file. If you change any required Terraform variable in the future, provide its corresponding \`TF_VAR_<variable_name>\` value to Atlantis as well.
+
+Protect the file:
+
+\`\`\`bash
+chmod 600 /home/azureagent/atlantis/.env
+\`\`\`
+
+Do not display the file contents in screenshots or logs because it contains access tokens and passwords.
+
+## 33. Start Atlantis Using Docker
+
+The project runs Atlantis using the official Atlantis Docker image.
+
+Start the container on the VM:
+
+\`\`\`bash
+docker run -d \\
+  --name atlantis \\
+  --restart unless-stopped \\
+  --network host \\
+  --env-file /home/azureagent/atlantis/.env \\
+  -v /home/azureagent/atlantis/data:/home/atlantis/.atlantis \\
+  -v /home/azureagent/atlantis/certs:/etc/atlantis/certs:ro \\
+  -v /home/azureagent/atlantis/ssh:/home/atlantis/ssh:ro \\
+  ghcr.io/runatlantis/atlantis:v0.48.2 server
+\`\`\`
+
+The container uses host networking, so port 4141 is exposed directly on the VM. A Docker \`-p\` port mapping is not required.
+
+Check the container:
+
+\`\`\`bash
+docker ps
+docker logs atlantis
+\`\`\`
+
+Follow the logs while testing:
+
+\`\`\`bash
+docker logs -f atlantis
+\`\`\`
+
+If the container needs to be restarted after an environment-file change:
+
+\`\`\`bash
+docker rm -f atlantis
+\`\`\`
+
+Then execute the \`docker run\` command again. The persistent data, certificate, and SSH directories remain on the VM.
+
+## 34. Configure Azure DevOps Service Hooks
+
+Atlantis must receive pull request events from Azure DevOps.
+
+In the Azure DevOps project:
+
+1. Open **Project settings**.
+2. Select **Service hooks**.
+3. Select **Create subscription**.
+4. Choose **Web Hooks**.
+5. Create a subscription for **Pull request created**.
+6. Set the URL to:
+
+   \`\`\`text
+   https://<VM_PUBLIC_IP>:4141/events
+   \`\`\`
+
+7. Configure the Basic Authentication username and password to match:
+   - \`ATLANTIS_AZUREDEVOPS_WEBHOOK_USER\`
+   - \`ATLANTIS_AZUREDEVOPS_WEBHOOK_PASSWORD\`
+8. Keep the event payload options set to send all required details.
+9. Finish creating the subscription.
+
+Create additional subscriptions for:
+
+- Pull request updated
+- Pull request commented on
+
+Use resource version 1.0 for Pull request created and Pull request updated, and resource version 2.0 for Pull request commented on.
+
+If the webhook cannot connect, verify that the VM's Network Security Group allows inbound TCP 4141, that the Atlantis container is running, and that the URL uses HTTPS with a valid certificate. Azure DevOps requires HTTPS when Basic Authentication is configured for the Service Hook.
+
+## 35. Understand the Atlantis Project Configuration
+
+The repository root contains \`atlantis.yaml\`:
+
+\`\`\`yaml
+version: 3
+
+projects:
+  - name: node-mysql-infrastructure
+    dir: terraform
+    workspace: default
+    terraform_version: v1.17.0
+\`\`\`
+
+This tells Atlantis:
+
+| Setting | Meaning |
+|---|---|
+| \`version: 3\` | Atlantis repository configuration format |
+| \`name\` | Unique project name |
+| \`dir: terraform\` | Run Terraform from the main Terraform directory |
+| \`workspace: default\` | Use the default Terraform workspace |
+| \`terraform_version\` | Use Terraform v1.17.0 for this project |
+
+The Terraform state backend is configured in \`terraform/backend.tf\`, so Atlantis and local Terraform use the same Azure Blob state. Do not run competing Terraform applies from another machine while Atlantis is managing a pull request for the same workspace.
+
+## 36. Test the Atlantis Pull Request Workflow
+
+Use a feature branch for testing. Do not test by making an unreviewed change directly on the protected/default branch.
+
+From the repository root:
+
+\`\`\`bash
+git switch -c feature/test-atlantis
+\`\`\`
+
+Make a small, reviewable Terraform configuration change, then commit and push the branch to the Azure DevOps remote:
+
+\`\`\`bash
+git add terraform/
+git commit -m "Test Atlantis Terraform plan"
+git push -u azure feature/test-atlantis
+\`\`\`
+
+Create a pull request in Azure DevOps using that branch as the source and the intended integration branch as the target.
+
+When the Service Hooks are working:
+
+1. Atlantis receives the pull request event.
+2. Atlantis runs \`terraform plan\` for the configured project.
+3. Atlantis posts the plan result to the pull request.
+4. Review the plan and confirm that it contains only the expected changes.
+
+The Atlantis UI is available at:
+
+\`\`\`text
+https://<VM_PUBLIC_IP>:4141/
+\`\`\`
+
+Use the UI username and password configured in the environment file.
+
+## 37. Atlantis Pull Request Commands
+
+Atlantis commands are entered as pull request comments.
+
+| Command | Purpose |
+|---|---|
+| \`atlantis plan\` | Run or re-run Terraform plan |
+| \`atlantis apply\` | Apply the changes from the approved plan |
+| \`atlantis unlock\` | Release a stale project/workspace lock when appropriate |
+
+A plan is not an apply. Review the complete plan before commenting \`atlantis apply\`.
+
+Atlantis locks the project/workspace while a pull request has an active plan. If a pull request is abandoned or its plan is no longer needed, close or resolve the pull request as appropriate. Use \`atlantis unlock\` only when the lock is genuinely stale and you have confirmed that no apply is running.
+
+After the pull request is merged, the Terraform change is part of the target branch. Atlantis is responsible for the pull request plan/apply workflow; Azure Pipelines remains responsible for the application image build and Kubernetes overlay update workflow.
+
+## 38. Atlantis Troubleshooting and Operational Checks
+
+Check whether the container is running:
+
+\`\`\`bash
+docker ps --filter name=atlantis
+\`\`\`
+
+Inspect recent logs:
+
+\`\`\`bash
+docker logs --tail 100 atlantis
+\`\`\`
+
+Check whether the VM is listening on port 4141:
+
+\`\`\`bash
+sudo ss -lntp | grep 4141
+\`\`\`
+
+Check the container's restart state:
+
+\`\`\`bash
+docker inspect atlantis --format '{{.State.Status}} {{.State.Restarting}}'
+\`\`\`
+
+Common checks:
+
+- **No plan appears in the pull request:** verify the Azure DevOps Service Hook subscriptions and inspect \`docker logs atlantis\`.
+- **Webhook authentication fails:** confirm the Service Hook Basic Authentication values match the two webhook environment variables.
+- **Atlantis cannot access Azure state:** verify \`az login --identity\` works on the VM and that the VM identity has Storage Blob Data Contributor on the state container.
+- **Terraform receives an authorization error:** verify the Atlantis VM identity has the required project and AKS-managed Resource Group role assignments.
+- **Terraform reports a missing input variable:** confirm the matching \`TF_VAR_<name>\` variable is present in the Atlantis environment file.
+- **HTTPS or webhook connection fails:** verify the certificate/key paths, certificate validity, VM NSG rules, and the public URL.
+- **Atlantis cannot find the SSH public key:** verify the host file exists and is mounted at \`/home/atlantis/ssh/elitebook-agent.pub\`.
+
+Keep the Azure DevOps PAT, webhook password, Atlantis UI password, SSH private key, TLS private key, and local Terraform variable files outside Git.
+
 # Final Deployment Summary
 
 The complete project workflow can be summarized as follows:
