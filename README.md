@@ -2,21 +2,19 @@
 <img width="1920" height="1280" alt="node-mysql-k8s-cicd-flow" src="https://github.com/user-attachments/assets/70637dc4-ef02-42dd-818a-ea094d0ffff8" />
 
 # DEV Environment
-<img width="1916" height="973" alt="image" src="https://github.com/user-attachments/assets/e3b3a70b-3ef9-43b4-8af9-d40ac7edc6da" />
+<img width="1915" height="971" alt="image" src="https://github.com/user-attachments/assets/d6fcccf8-9508-44a8-b078-743dcbbbfb44" />
 
 # QE Environment
-<img width="1914" height="974" alt="image" src="https://github.com/user-attachments/assets/158fe062-00ec-464d-947f-098569e0ad12" />
-
+<img width="1917" height="968" alt="image" src="https://github.com/user-attachments/assets/1bf239fc-fe0d-43da-960c-b21d9a0546dc" />
 
 # PROD Environment
-<img width="1920" height="976" alt="image" src="https://github.com/user-attachments/assets/292ad7ba-2802-4ddd-af14-0d05814e018f" />
-
+<img width="1915" height="981" alt="image" src="https://github.com/user-attachments/assets/186ffeab-081b-4e07-82b2-dc5ce5c0050d" />
 
 # ARGO CD Dash Board
-<img width="1916" height="976" alt="argocd dashboard for 3 env" src="https://github.com/user-attachments/assets/4c923b74-44c7-44a1-9930-7b3b73282eff" />
+<img width="1918" height="964" alt="image" src="https://github.com/user-attachments/assets/e2bccea0-06e7-47a1-85ec-dbe4bec665b9" />
 
 # Atlantis Dashboard With Lock Id and AZURE Web Hooks on pr for Atlantis Plan/Apply
-<img width="1916" height="985" alt="ATLANTIS LOCK UI" src="https://github.com/user-attachments/assets/02ec95fd-aecd-4366-94a0-387346f72b92" />
+<img width="1812" height="931" alt="image" src="https://github.com/user-attachments/assets/333b8e20-179f-4043-8a94-de21493581f3" />
 <img width="1353" height="156" alt="webhooks for atlantis" src="https://github.com/user-attachments/assets/124d562e-ea47-4dd1-9107-7f5505ec5b87" />
 <img width="1907" height="681" alt="image" src="https://github.com/user-attachments/assets/d02e4759-b6c0-48a6-94c4-f96f3aaeb2b0" />
 
