@@ -1,4 +1,83 @@
-# Project Architecture and CI/CD Flow
+# Sample CRUD Application on Azure Kubernetes Service
+
+## Project Overview
+
+This repository demonstrates how to build, containerize, deploy, and operate a simple three-tier CRUD application using a cloud-native DevOps workflow.
+
+The application is a **User Directory**. Users can create, view, update, and delete records containing a name, father's name, address, and pincode. The frontend communicates with a Node.js REST API, and the API stores the records in MySQL.
+
+The same application can run locally with Docker Compose or be deployed to Azure Kubernetes Service (AKS) using infrastructure as code, CI/CD, and GitOps.
+
+### Application components
+
+| Component | Technology | Responsibility |
+|---|---|---|
+| Frontend | HTML, CSS, JavaScript, Nginx | Displays the User Directory interface and sends API requests |
+| Backend | Node.js, Express.js | Exposes REST endpoints and validates CRUD requests |
+| Database | MySQL 8.0 | Stores user records |
+| Local orchestration | Docker, Docker Compose | Builds and runs the three application services locally |
+| Container registry | Azure Container Registry (ACR) | Stores frontend and backend Docker images |
+| Kubernetes platform | Azure Kubernetes Service (AKS) | Runs the application workloads |
+| Infrastructure as Code | Terraform | Provisions Azure infrastructure and supporting platform components |
+| CI/CD | Azure DevOps Pipelines | Builds images, pushes environment-specific tags, and updates Kubernetes manifests |
+| Kubernetes configuration | Kubernetes manifests, Kustomize | Defines shared resources and DEV/QE/PROD overlays |
+| GitOps | Argo CD | Watches the configured Git repository and synchronizes Kubernetes resources |
+| Ingress / traffic routing | Azure Application Gateway for Containers, ALB Controller, Gateway API | Routes external HTTP traffic to QE and PROD applications |
+| Terraform PR automation | Atlantis | Runs Terraform plans and approved applies from pull requests |
+| Terraform state | Azure Blob Storage | Stores remote Terraform state |
+
+### Main capabilities
+
+- Create, read, update, and delete user records through the web interface.
+- Run frontend, backend, and MySQL locally with one Docker Compose command.
+- Provision the Azure network, AKS cluster, ACR, agent VM, and supporting resources using Terraform.
+- Build frontend and backend Docker images in Azure DevOps.
+- Select DEV, QE, PROD, or a combination of environments when manually running the pipeline.
+- Publish environment-specific image tags and update only the selected Kustomize overlays.
+- Use Argo CD to continuously reconcile each environment with its Git repository path.
+- Use a shared Azure Application Gateway for Containers Gateway for QE and PROD, while DEV uses its own Kubernetes LoadBalancer service.
+- Use Atlantis to review Terraform plans in pull requests and apply only after approval.
+
+### High-level deployment flow
+
+1. Developers change application code or Kubernetes/Terraform configuration in Git.
+2. Azure DevOps builds the frontend and backend images and pushes the selected environment tags to ACR.
+3. The pipeline updates the selected environment's Kustomize overlay and commits the manifest change.
+4. Argo CD detects the Git change and synchronizes the corresponding environment in AKS.
+5. For infrastructure changes, Atlantis runs Terraform plan on a pull request; an authorized reviewer requests apply after reviewing the plan.
+
+### Environments
+
+| Environment | Kubernetes namespace | External access pattern |
+|---|---|---|
+| DEV | `crud-dev` | Frontend Service uses type `LoadBalancer` |
+| QE | `crud-qe` | HTTPRoute through the shared Gateway |
+| PROD | `crud-prod` | HTTPRoute through the shared Gateway |
+
+The Gateway examples in this repository use HTTP. HTTPS requires a TLS certificate and an HTTPS listener configuration; it should not be assumed to be enabled automatically.
+
+### Repository contents
+
+- `backend/` — Node.js and Express API.
+- `frontend/` — static User Directory UI served by Nginx.
+- `database/` — MySQL initialization SQL.
+- `kubernetes/` — base manifests and DEV/QE/PROD Kustomize overlays.
+- `scripts/` — scripts used by the pipeline to update and commit image tags.
+- `terraform/` — main Azure infrastructure configuration.
+- `terraform-bootstrap/` — Terraform remote-state storage and supporting RBAC setup.
+- `azure-pipelines.yml` — Azure DevOps CI pipeline.
+- `atlantis.yaml` — Atlantis Terraform project definition.
+- `docker-compose.yml` — local application deployment.
+
+### Important note about example names
+
+Names such as `sample-crud-platform`, `Sample-SelfHosted`, `sample-acr-connection`, and the sample Azure resource names in this README are illustrative examples, not credentials or existing resources. When following the Azure sections, replace them with names from your own subscription and make sure values match the corresponding Terraform variables, pipeline variables, Azure DevOps agent pool, and service connection. Never publish personal names, subscription IDs, PATs, private keys, or other secrets in the README.
+
+---
+
+# Architecture Diagrams
+
+## Overall Architecture and CI/CD Flow
 <img width="1920" height="1280" alt="node-mysql-k8s-cicd-flow" src="https://github.com/user-attachments/assets/70637dc4-ef02-42dd-818a-ea094d0ffff8" />
 
 # DEV Environment - SVC Type -> Load Balancer
@@ -69,11 +148,11 @@ The Azure deployment also requires:
 - An Azure Container Registry service connection.
 - Access to the Azure DevOps repository.
 
-The current pipeline expects the agent pool and ACR service connection to be named:
+The sample values below are used throughout this generic README. Before running the pipeline, update the matching values in `azure-pipelines.yml` (`pool.name`, `acrServiceConnection`, and `acrLoginServer`) so they match the agent pool, service connection, and ACR created in your Azure DevOps project:
 
 ```text
-Agent Pool: EliteBook-SelfHosted
-ACR Service Connection: acr-elitebook-connection
+Agent Pool: SampleProject-SelfHosted
+ACR Service Connection: acr-sample-connection
 ```
 
 ---
@@ -85,13 +164,13 @@ Open a terminal and navigate to the directory where you want to store the projec
 Clone the GitHub repository:
 
 ```bash
-git clone https://github.com/Srijangupta60/node-mysql-k8s-starter.git
+git clone https://github.com/<GITHUB_OWNER>/<REPOSITORY>.git
 ```
 
 Navigate into the project:
 
 ```bash
-cd node-mysql-k8s-starter
+cd sample-crud-platform
 ```
 
 Check the repository contents:
@@ -103,7 +182,7 @@ ls
 The project structure looks like this:
 
 ```text
-node-mysql-k8s-starter/
+sample-crud-platform/
 │
 ├── backend/
 ├── database/
@@ -349,7 +428,7 @@ Create a local file named `terraform.tfvars`:
 
 ```hcl
 subscription_id      = "<AZURE_SUBSCRIPTION_ID>"
-storage_account_name = "elitebooktfstate2026sj"
+storage_account_name = "sampletfstate2026sj"
 ```
 
 The Storage Account name above matches the value configured in the main Terraform backend.
@@ -384,8 +463,8 @@ Confirm the operation when prompted.
 
 The bootstrap configuration creates:
 
-- Resource Group: `rg-terraform-state`
-- Azure Storage Account: `elitebooktfstate2026sj`
+- Resource Group: `rg-sample-tfstate`
+- Azure Storage Account: `sampletfstate2026sj`
 - Blob Container: `tfstate`
 
 It also configures the applicable Azure RBAC permissions.
@@ -409,7 +488,7 @@ Example:
 ```hcl
 subscription_id = "<AZURE_SUBSCRIPTION_ID>"
 
-acr_name = "elitebookacr2026srijan"
+acr_name = "sampleacr2026srijan"
 
 agent_ssh_public_key_path = "/absolute/path/to/your/id_rsa.pub"
 
@@ -461,10 +540,10 @@ Its configuration is:
 
 | Setting | Value |
 |---|---|
-| Resource Group | `rg-terraform-state` |
-| Storage Account | `elitebooktfstate2026sj` |
+| Resource Group | `rg-sample-tfstate` |
+| Storage Account | `sampletfstate2026sj` |
 | Container | `tfstate` |
-| State Key | `node-mysql-k8s-starter.tfstate` |
+| State Key | `sample-crud-platform.tfstate` |
 | Authentication | Azure AD |
 
 Initialize Terraform:
@@ -534,8 +613,8 @@ Authenticate to the cluster using Azure CLI:
 
 ```bash
 az aks get-credentials \
-  --resource-group rg-node-mysql-devops \
-  --name aks-elitebook-devops
+  --resource-group rg-sample-platform \
+  --name aks-sample-devops
 ```
 
 Check the Kubernetes nodes:
@@ -573,14 +652,14 @@ az acr list --output table
 Log in to the registry:
 
 ```bash
-az acr login --name elitebookacr2026srijan
+az acr login --name sampleacr2026srijan
 ```
 
 Check the repositories:
 
 ```bash
 az acr repository list \
-  --name elitebookacr2026srijan \
+  --name sampleacr2026srijan \
   --output table
 ```
 
@@ -678,7 +757,7 @@ The CI pipeline updates the Kubernetes overlays in Azure Repos. Therefore, Argo 
 For this project, the Azure Repos URL is:
 
 ```text
-https://dev.azure.com/JSDevops2026/EliteBook/_git/node-mysql-k8s-starter
+https://dev.azure.com/<AZDO_ORGANIZATION>/<AZDO_PROJECT>/_git/<AZDO_REPOSITORY>
 ```
 
 For your own Azure DevOps organization, project, and repository, replace this URL with the URL shown under **Repos → Files → Clone**.
@@ -725,7 +804,7 @@ Register the repository:
 
 ```bash
 argocd repo add \
-  https://dev.azure.com/JSDevops2026/EliteBook/_git/node-mysql-k8s-starter \
+  https://dev.azure.com/<AZDO_ORGANIZATION>/<AZDO_PROJECT>/_git/<AZDO_REPOSITORY> \
   --username "<AZURE_DEVOPS_USERNAME>" \
   --password "$AZDO_REPO_PAT"
 ```
@@ -747,7 +826,7 @@ DEV:
 
 ```bash
 argocd app create crud-dev \
-  --repo https://dev.azure.com/JSDevops2026/EliteBook/_git/node-mysql-k8s-starter \
+  --repo https://dev.azure.com/<AZDO_ORGANIZATION>/<AZDO_PROJECT>/_git/<AZDO_REPOSITORY> \
   --path kubernetes/overlays/dev \
   --revision main \
   --dest-server https://kubernetes.default.svc \
@@ -761,7 +840,7 @@ QE:
 
 ```bash
 argocd app create crud-qe \
-  --repo https://dev.azure.com/JSDevops2026/EliteBook/_git/node-mysql-k8s-starter \
+  --repo https://dev.azure.com/<AZDO_ORGANIZATION>/<AZDO_PROJECT>/_git/<AZDO_REPOSITORY> \
   --path kubernetes/overlays/qe \
   --revision main \
   --dest-server https://kubernetes.default.svc \
@@ -775,7 +854,7 @@ PROD:
 
 ```bash
 argocd app create crud-prod \
-  --repo https://dev.azure.com/JSDevops2026/EliteBook/_git/node-mysql-k8s-starter \
+  --repo https://dev.azure.com/<AZDO_ORGANIZATION>/<AZDO_PROJECT>/_git/<AZDO_REPOSITORY> \
   --path kubernetes/overlays/prod \
   --revision main \
   --dest-server https://kubernetes.default.svc \
@@ -832,14 +911,14 @@ In Azure DevOps:
 1. Create an organization and a project if you do not already have them.
 2. Open **Repos → Files**.
 3. If the repository does not exist, use **Import repository** and import:
-   `https://github.com/Srijangupta60/node-mysql-k8s-starter.git`
+   `https://github.com/<GITHUB_OWNER>/<REPOSITORY>.git`
 4. Confirm that the imported repository contains `azure-pipelines.yml`, `atlantis.yaml`, `terraform/`, `terraform-bootstrap/`, `kubernetes/`, and `scripts/`.
 5. Use the Azure Repos clone URL shown by **Clone**.
 
 For the original project, the Azure DevOps repository URL is:
 
 ```text
-https://dev.azure.com/JSDevops2026/EliteBook/_git/node-mysql-k8s-starter
+https://dev.azure.com/<AZDO_ORGANIZATION>/<AZDO_PROJECT>/_git/<AZDO_REPOSITORY>
 ```
 
 If you import the GitHub repository into a new Azure DevOps project, substitute your own URL in the Argo CD and Atlantis configuration sections.
@@ -849,7 +928,7 @@ If you import the GitHub repository into a new Azure DevOps project, substitute 
 1. In Azure DevOps, open **Organization settings → Agent pools**.
 2. Select **Add pool**.
 3. Choose **Self-hosted**.
-4. Name the pool exactly `EliteBook-SelfHosted`, because that name is referenced in `azure-pipelines.yml`.
+4. Name the pool exactly `SampleProject-SelfHosted`, because that name is referenced in `azure-pipelines.yml`.
 5. Open the pool's **Security** settings and ensure the project Build Service identity is allowed to use the pool.
 
 ### 18.3 Connect to the VM created by Terraform
@@ -897,7 +976,7 @@ kubectl version --client
 
 ### 18.4 Download and configure the Azure Pipelines agent
 
-1. In Azure DevOps, open **Organization settings → Agent pools → EliteBook-SelfHosted**.
+1. In Azure DevOps, open **Organization settings → Agent pools → SampleProject-SelfHosted**.
 2. Select **New agent**, choose **Linux**, and copy the download URL for the current agent package shown by Azure DevOps. Do not reuse an old version-specific URL from another installation.
 3. On the VM, create an agent directory and download/extract the package. Replace the URL with the one copied from Azure DevOps:
 
@@ -918,8 +997,8 @@ When prompted:
 - Server URL: `https://dev.azure.com/<YOUR_ORGANIZATION>`
 - Authentication type: `PAT`
 - Personal access token: use a dedicated PAT with **Agent Pools: Read & manage** scope
-- Agent pool: `EliteBook-SelfHosted`
-- Agent name: for example, `vm-elitebook-agent-south`
+- Agent pool: `SampleProject-SelfHosted`
+- Agent name: for example, `vm-sample-agent-south`
 - Work folder: accept the default `_work`, unless you have a reason to change it
 - Run as service: choose the service installation option if prompted, or install it in the next step
 
@@ -931,26 +1010,26 @@ sudo ./svc.sh start
 sudo ./svc.sh status
 ```
 
-6. Return to **Organization settings → Agent pools → EliteBook-SelfHosted → Agents**. The VM should appear as **Online**.
+6. Return to **Organization settings → Agent pools → SampleProject-SelfHosted → Agents**. The VM should appear as **Online**.
 
 The agent registration PAT is different from the Atlantis PAT. Store it securely and revoke it when it is no longer needed. Do not commit it to Git.
 
 ### 18.5 Create the ACR Docker Registry service connection
 
-The pipeline uses the Docker@2 task with the service connection name `acr-elitebook-connection`. It must be a **Docker Registry** service connection, not an arbitrary Azure subscription connection.
+The pipeline uses the Docker@2 task with the service connection name `acr-sample-connection`. It must be a **Docker Registry** service connection, not an arbitrary Azure subscription connection.
 
 1. In the Azure DevOps project, open **Project settings → Service connections**.
 2. Select **New service connection → Docker Registry**.
 3. Choose **Azure Container Registry** as the registry type.
 4. Select the Azure subscription and the registry created by Terraform.
 5. Use service-principal authentication if prompted.
-6. Name the connection exactly `acr-elitebook-connection`.
+6. Name the connection exactly `acr-sample-connection`.
 7. Save it and grant the pipeline permission to use it.
 
 The service principal behind this connection needs `AcrPush` permission on the registry. If the wizard does not grant it automatically, retrieve the ACR resource ID and assign the role to the service principal object ID:
 
 ```bash
-az acr show --name elitebookacr2026srijan --query id --output tsv
+az acr show --name sampleacr2026srijan --query id --output tsv
 ```
 
 Then, using the service principal object ID shown in the service connection details:
@@ -977,8 +1056,8 @@ The Terraform-created VM managed identity also receives `AcrPush`, but the pipel
 The pipeline pushes the manifest commit back to the same Azure Repos source branch. If branch policies prohibit direct pushes, adjust the policy or change the script/workflow to create a pull request instead.
 
 The pipeline uses these exact names, so if you choose different names, update `azure-pipelines.yml` before running it:
-- Agent pool: `EliteBook-SelfHosted`
-- Docker Registry service connection: `acr-elitebook-connection`
+- Agent pool: `SampleProject-SelfHosted`
+- Docker Registry service connection: `acr-sample-connection`
 
 The VM's managed identity and the ACR service connection serve different purposes. The VM identity is used for Azure resource access by workloads running on the VM; the Docker@2 task authenticates using the configured service connection.
 
@@ -1338,7 +1417,7 @@ The repository's `atlantis.yaml` currently defines:
 version: 3
 
 projects:
-  - name: node-mysql-infrastructure
+  - name: sample-platform-infrastructure
     dir: terraform
     workspace: default
     terraform_version: v1.17.0
@@ -1371,14 +1450,14 @@ az login
 az account set --subscription "<AZURE_SUBSCRIPTION_ID>"
 
 ATLANTIS_PRINCIPAL_ID=$(az vm show \
-  --resource-group rg-node-mysql-devops \
-  --name vm-elitebook-agent-south \
+  --resource-group rg-sample-platform \
+  --name vm-sample-agent-south \
   --query identity.principalId \
   --output tsv)
 
 AKS_NODE_RESOURCE_GROUP=$(az aks show \
-  --resource-group rg-node-mysql-devops \
-  --name aks-elitebook-devops \
+  --resource-group rg-sample-platform \
+  --name aks-sample-devops \
   --query nodeResourceGroup \
   --output tsv)
 
@@ -1392,7 +1471,7 @@ Open `terraform-bootstrap/terraform.tfvars`. Preserve the existing `subscription
 
 ```hcl
 atlantis_vm_principal_id              = "<ATLANTIS_PRINCIPAL_ID>"
-atlantis_project_resource_group_name  = "rg-node-mysql-devops"
+atlantis_project_resource_group_name  = "rg-sample-platform"
 atlantis_aks_node_resource_group_name = "<AKS_NODE_RESOURCE_GROUP>"
 ```
 
@@ -1489,7 +1568,7 @@ The main Terraform configuration uses `file(pathexpand(var.agent_ssh_public_key_
 Atlantis therefore needs access to the **public** key file at plan/apply time. Copy the same public key that was used for the Terraform deployment:
 
 ```bash
-cp <PATH_TO_PUBLIC_KEY> /home/azureagent/atlantis/ssh/elitebook-agent.pub
+cp <PATH_TO_PUBLIC_KEY> /home/azureagent/atlantis/ssh/sample-agent.pub
 ```
 
 Do not copy the matching private key into the Atlantis container and do not commit either key to Git.
@@ -1497,7 +1576,7 @@ Do not copy the matching private key into the Atlantis container and do not comm
 The path visible inside the container will be:
 
 ```text
-/home/atlantis/ssh/elitebook-agent.pub
+/home/atlantis/ssh/sample-agent.pub
 ```
 
 ## 33. Create the Azure DevOps PAT for Atlantis
@@ -1538,7 +1617,7 @@ ATLANTIS_AZUREDEVOPS_WEBHOOK_USER=<WEBHOOK_BASIC_AUTH_USERNAME>
 ATLANTIS_AZUREDEVOPS_WEBHOOK_PASSWORD=<LONG_RANDOM_WEBHOOK_PASSWORD>
 
 # Only accept events for this Azure Repos repository
-ATLANTIS_REPO_ALLOWLIST=dev.azure.com/JSDevops2026/EliteBook/node-mysql-k8s-starter
+ATLANTIS_REPO_ALLOWLIST=dev.azure.com/<AZDO_ORGANIZATION>/SampleProject/sample-crud-platform
 
 # Atlantis listener and externally reachable URL
 ATLANTIS_PORT=4141
@@ -1564,8 +1643,8 @@ ARM_SUBSCRIPTION_ID=<AZURE_SUBSCRIPTION_ID>
 
 # Required Terraform input variables
 TF_VAR_subscription_id=<AZURE_SUBSCRIPTION_ID>
-TF_VAR_acr_name=elitebookacr2026srijan
-TF_VAR_agent_ssh_public_key_path=/home/atlantis/ssh/elitebook-agent.pub
+TF_VAR_acr_name=sampleacr2026srijan
+TF_VAR_agent_ssh_public_key_path=/home/atlantis/ssh/sample-agent.pub
 TF_VAR_agent_ssh_source_ip_cidr=<TRUSTED_ADMIN_PUBLIC_IP>/32
 ```
 
@@ -1774,7 +1853,7 @@ Common problems:
 | Terraform cannot read remote state | Verify VM managed identity authentication and Storage Blob Data Contributor on the state container. |
 | Azure resource operation is forbidden | Verify the role assignments configured in Section 29 and allow for RBAC propagation. |
 | Terraform reports a missing variable | Check the matching `TF_VAR_<variable_name>` entry in the environment file. |
-| Terraform cannot read the SSH public key | Verify the host public-key file exists and is mounted at `/home/atlantis/ssh/elitebook-agent.pub`. |
+| Terraform cannot read the SSH public key | Verify the host public-key file exists and is mounted at `/home/atlantis/ssh/sample-agent.pub`. |
 | Atlantis fails TLS startup | Verify certificate/key paths, expiry, file ownership, and container read access. |
 | Atlantis cannot download Terraform | Check outbound network access and `ATLANTIS_DEFAULT_TF_VERSION`; Atlantis downloads the version specified by the project. |
 
@@ -1794,7 +1873,7 @@ Use this checklist when building the project from a fresh environment:
 - [ ] Initialize and apply the main Terraform configuration.
 - [ ] Connect to AKS and verify the node, ACR, ALB controller, ApplicationLoadBalancer, and Gateway.
 - [ ] Register the South India VM as an online Azure Pipelines self-hosted agent.
-- [ ] Create the `acr-elitebook-connection` Docker Registry service connection with ACR Push permission.
+- [ ] Create the `acr-sample-connection` Docker Registry service connection with ACR Push permission.
 - [ ] Create the Azure Pipeline from `azure-pipelines.yml`.
 - [ ] Run a selected environment pipeline and verify the image tags in the matching Kustomize overlay.
 - [ ] Configure the Argo CD repository credential and create the DEV, QE, and PROD Applications.
