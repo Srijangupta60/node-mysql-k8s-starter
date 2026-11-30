@@ -42,6 +42,35 @@ resource "azurerm_network_security_group" "agent_south" {
     source_address_prefix      = var.agent_ssh_source_ip_cidr
     destination_address_prefix = "*"
   }
+  # Allow HTTP for Let's Encrypt certificate validation
+  security_rule {
+    name      = "Allow-HTTP-For-Atlantis-Cert"
+    priority  = 110
+    direction = "Inbound"
+    access    = "Allow"
+    protocol  = "Tcp"
+
+    source_port_range      = "*"
+    destination_port_range = "80"
+
+    source_address_prefix      = "Internet"
+    destination_address_prefix = "*"
+  }
+
+  # Allow HTTPS access to Atlantis
+  security_rule {
+    name      = "Allow-Atlantis-4141"
+    priority  = 120
+    direction = "Inbound"
+    access    = "Allow"
+    protocol  = "Tcp"
+
+    source_port_range      = "*"
+    destination_port_range = "4141"
+
+    source_address_prefix      = "Internet"
+    destination_address_prefix = "*"
+  }
 
   tags = {
     Project     = "EliteBook"
@@ -122,7 +151,7 @@ resource "azurerm_linux_virtual_machine" "agent_south" {
   }
 
   # Install required tools
-  custom_data = base64encode(<<-CLOUD_INIT
+  custom_data = base64encode(replace(<<-CLOUD_INIT
     #cloud-config
 
     package_update: true
@@ -137,7 +166,7 @@ resource "azurerm_linux_virtual_machine" "agent_south" {
       - [systemctl, enable, --now, docker]
       - [usermod, -aG, docker, ${var.agent_admin_username}]
   CLOUD_INIT
-  )
+  , "\n", "\r\n"))
 
   identity {
     type = "SystemAssigned"
@@ -169,3 +198,5 @@ resource "azurerm_role_assignment" "agent_south_acr_push" {
 
   skip_service_principal_aad_check = true
 }
+
+
