@@ -1,13 +1,13 @@
 # Project Architecture and CI/CD Flow
 <img width="1920" height="1280" alt="node-mysql-k8s-cicd-flow" src="https://github.com/user-attachments/assets/70637dc4-ef02-42dd-818a-ea094d0ffff8" />
 
-# DEV Environment
+# DEV Environment - SVC Type -> Load Balancer
 <img width="1915" height="971" alt="image" src="https://github.com/user-attachments/assets/d6fcccf8-9508-44a8-b078-743dcbbbfb44" />
 
-# QE Environment
+# QE Environment SHARED ALB-> QE & PROD 
 <img width="1917" height="968" alt="image" src="https://github.com/user-attachments/assets/1bf239fc-fe0d-43da-960c-b21d9a0546dc" />
 
-# PROD Environment
+# PROD Environment SHARED ALB-> QE & PROD
 <img width="1915" height="981" alt="image" src="https://github.com/user-attachments/assets/186ffeab-081b-4e07-82b2-dc5ce5c0050d" />
 
 # ARGO CD Dash Board
