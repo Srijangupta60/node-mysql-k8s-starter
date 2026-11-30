@@ -488,7 +488,7 @@ Example:
 ```hcl
 subscription_id = "<AZURE_SUBSCRIPTION_ID>"
 
-acr_name = "sampleacr2026srijan"
+acr_name = "samplecrdacr2026"
 
 agent_ssh_public_key_path = "/absolute/path/to/your/id_rsa.pub"
 
@@ -652,14 +652,14 @@ az acr list --output table
 Log in to the registry:
 
 ```bash
-az acr login --name sampleacr2026srijan
+az acr login --name samplecrdacr2026
 ```
 
 Check the repositories:
 
 ```bash
 az acr repository list \
-  --name sampleacr2026srijan \
+  --name samplecrdacr2026 \
   --output table
 ```
 
@@ -1029,7 +1029,7 @@ The pipeline uses the Docker@2 task with the service connection name `acr-sample
 The service principal behind this connection needs `AcrPush` permission on the registry. If the wizard does not grant it automatically, retrieve the ACR resource ID and assign the role to the service principal object ID:
 
 ```bash
-az acr show --name sampleacr2026srijan --query id --output tsv
+az acr show --name samplecrdacr2026 --query id --output tsv
 ```
 
 Then, using the service principal object ID shown in the service connection details:
@@ -1617,7 +1617,7 @@ ATLANTIS_AZUREDEVOPS_WEBHOOK_USER=<WEBHOOK_BASIC_AUTH_USERNAME>
 ATLANTIS_AZUREDEVOPS_WEBHOOK_PASSWORD=<LONG_RANDOM_WEBHOOK_PASSWORD>
 
 # Only accept events for this Azure Repos repository
-ATLANTIS_REPO_ALLOWLIST=dev.azure.com/<AZDO_ORGANIZATION>/SampleProject/sample-crud-platform
+ATLANTIS_REPO_ALLOWLIST=dev.azure.com/<AZDO_ORGANIZATION>/<AZDO_PROJECT>/<AZDO_REPOSITORY>
 
 # Atlantis listener and externally reachable URL
 ATLANTIS_PORT=4141
@@ -1643,7 +1643,7 @@ ARM_SUBSCRIPTION_ID=<AZURE_SUBSCRIPTION_ID>
 
 # Required Terraform input variables
 TF_VAR_subscription_id=<AZURE_SUBSCRIPTION_ID>
-TF_VAR_acr_name=sampleacr2026srijan
+TF_VAR_acr_name=samplecrdacr2026
 TF_VAR_agent_ssh_public_key_path=/home/atlantis/ssh/sample-agent.pub
 TF_VAR_agent_ssh_source_ip_cidr=<TRUSTED_ADMIN_PUBLIC_IP>/32
 ```
