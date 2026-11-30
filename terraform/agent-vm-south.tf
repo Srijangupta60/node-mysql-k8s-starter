@@ -151,7 +151,7 @@ resource "azurerm_linux_virtual_machine" "agent_south" {
   }
 
   # Install required tools
-  custom_data = base64encode(<<-CLOUD_INIT
+  custom_data = base64encode(replace(<<-CLOUD_INIT
     #cloud-config
 
     package_update: true
@@ -166,7 +166,7 @@ resource "azurerm_linux_virtual_machine" "agent_south" {
       - [systemctl, enable, --now, docker]
       - [usermod, -aG, docker, ${var.agent_admin_username}]
   CLOUD_INIT
-  )
+  , "\n", "\r\n"))
 
   identity {
     type = "SystemAssigned"
