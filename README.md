@@ -1,4 +1,7 @@
-# Sample CRUD Application on Azure Kubernetes Service
+
+# Employee Management Syatem on Azure Kubernetes Service
+## Architecture Diagrams
+<img width="1920" height="1280" alt="node-mysql-k8s-cicd-flow" src="https://github.com/user-attachments/assets/70637dc4-ef02-42dd-818a-ea094d0ffff8" />
 
 ## Project Overview
 
@@ -75,10 +78,6 @@ Names such as `sample-crud-platform`, `Sample-SelfHosted`, `sample-acr-connectio
 
 ---
 
-# Architecture Diagrams
-
-## Overall Architecture and CI/CD Flow
-<img width="1920" height="1280" alt="node-mysql-k8s-cicd-flow" src="https://github.com/user-attachments/assets/70637dc4-ef02-42dd-818a-ea094d0ffff8" />
 
 # DEV Environment - SVC Type -> Load Balancer
 <img width="1915" height="971" alt="image" src="https://github.com/user-attachments/assets/d6fcccf8-9508-44a8-b078-743dcbbbfb44" />
